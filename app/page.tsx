@@ -1,38 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-
-type Market = 'KOSPI' | 'KOSDAQ';
-type Period = '초단기' | '단기' | '중기' | '장기';
-type Stock = {
-  code:string; name:string; market:Market; sector:string; price:number; change:number; score:number;
-  reason:string; risk:string; bear:number; base:number; bull:number; badge:string;
-};
+import { useRouter } from 'next/navigation';
+import { stocks, periodCodes, type Market, type Period, type Stock } from '../lib/stocks';
 type Quote = { code:string; price:number; changeRate:number; volume:number; tradingValue:number; marketCap:number; per:number; pbr:number; source:string; environment:string };
-
-const stocks: Stock[] = [
-  {code:'000660',name:'SK하이닉스',market:'KOSPI',sector:'반도체',price:194800,change:4.8,score:88,reason:'AI 서버용 고대역폭 메모리 수요와 실적 개선 가능성',risk:'메모리 업황 둔화 또는 HBM 공급 경쟁 심화',bear:165000,base:215000,bull:248000,badge:'★★ 강화'},
-  {code:'005930',name:'삼성전자',market:'KOSPI',sector:'반도체',price:74600,change:2.4,score:82,reason:'메모리 가격 회복과 외국인 수급 개선 가능성',risk:'HBM 경쟁력 회복 지연과 파운드리 손실 확대',bear:65000,base:82000,bull:94000,badge:'★ 중요'},
-  {code:'005380',name:'현대차',market:'KOSPI',sector:'자동차',price:252000,change:3.1,score:84,reason:'견조한 제품 믹스와 주주환원 확대 기대',risk:'관세 부담·원화 강세·글로벌 자동차 수요 둔화',bear:218000,base:278000,bull:310000,badge:'UP'},
-  {code:'207940',name:'삼성바이오로직스',market:'KOSPI',sector:'바이오',price:948000,change:1.7,score:79,reason:'수주잔고 증가와 생산능력 확대',risk:'신규 공장 가동 지연 또는 수주 성장 둔화',bear:830000,base:1030000,bull:1150000,badge:'NEW'},
-  {code:'373220',name:'LG에너지솔루션',market:'KOSPI',sector:'2차전지',price:338500,change:-2.1,score:61,reason:'북미 생산 기반과 장기 배터리 수요 성장',risk:'전기차 수요 둔화와 공장 가동률 하락',bear:285000,base:370000,bull:425000,badge:'DOWN'},
-  {code:'035420',name:'NAVER',market:'KOSPI',sector:'인터넷',price:176400,change:-1.3,score:68,reason:'광고·커머스 회복과 AI 서비스 확장',risk:'AI 투자비 증가와 핵심 사업 성장 둔화',bear:150000,base:198000,bull:225000,badge:'NEW'},
-  {code:'068270',name:'셀트리온',market:'KOSPI',sector:'바이오',price:188200,change:.4,score:73,reason:'바이오시밀러 신제품 매출 확대 가능성',risk:'합병 후 수익성 개선 지연',bear:162000,base:205000,bull:232000,badge:'NEW'},
-  {code:'247540',name:'에코프로비엠',market:'KOSDAQ',sector:'2차전지',price:178600,change:-3.7,score:54,reason:'중장기 양극재 시장 성장과 고객 다변화',risk:'단기 실적 부진·높은 변동성·증설 부담',bear:142000,base:190000,bull:224000,badge:'DOWN'},
-  {code:'028300',name:'HLB',market:'KOSDAQ',sector:'바이오',price:78600,change:1.1,score:66,reason:'신약 개발 진척에 따른 기업가치 변화 가능성',risk:'임상·허가 불확실성과 높은 가격 변동성',bear:62000,base:86000,bull:101000,badge:'NEW'},
-  {code:'293490',name:'카카오게임즈',market:'KOSDAQ',sector:'게임',price:21450,change:-.8,score:57,reason:'신작 출시 일정에 따른 실적 반등 가능성',risk:'신작 성과 부진과 기존작 매출 감소',bear:18000,base:24000,bull:28500,badge:'관망'},
-];
-
-const periodCodes: Record<Period,string[]> = {
-  초단기:['000660','247540','005380','005930','028300'],
-  단기:['000660','005380','005930','207940','068270'],
-  중기:['005380','207940','000660','068270','035420'],
-  장기:['207940','005930','005380','000660','373220'],
-};
 
 const won=(value:number)=>value.toLocaleString('ko-KR');
 
 export default function Home(){
+  const router=useRouter();
   const [market,setMarket]=useState<Market>('KOSPI');
   const [period,setPeriod]=useState<Period>('단기');
   const [selectedCode,setSelectedCode]=useState('000660');
@@ -60,8 +36,9 @@ export default function Home(){
   const selected=liveStocks.find(x=>x.code===selectedCode) ?? liveStocks[0];
   const selectedQuote=quotes[selected.code];
   const marketStocks=useMemo(()=>liveStocks.filter(x=>x.market===market && (`${x.name} ${x.code} ${x.sector}`).toLowerCase().includes(query.trim().toLowerCase())),[market,query,liveStocks]);
+  const marketStats=useMemo(()=>{const base=liveStocks.filter(x=>x.market===market);const avg=base.reduce((sum,x)=>sum+x.change,0)/Math.max(1,base.length);const sectors=[...new Set(base.map(x=>x.sector))];const lead=sectors.map(name=>({name,value:base.filter(x=>x.sector===name).reduce((s,x)=>s+x.change,0)/base.filter(x=>x.sector===name).length})).sort((a,b)=>b.value-a.value)[0];return{count:base.length,avg,lead}},[liveStocks,market]);
   const ranking=periodCodes[period].map(code=>liveStocks.find(x=>x.code===code)).filter((x):x is Stock=>Boolean(x));
-  const selectStock=(stock:Stock)=>{setSelectedCode(stock.code);setDetailOpen(false)};
+  const selectStock=(stock:Stock)=>{setSelectedCode(stock.code);setDetailOpen(false);router.push(`/stocks/${stock.code}`)};
   const toggleWatch=()=>setWatchlist(list=>list.includes(selected.code)?list.filter(x=>x!==selected.code):[...list,selected.code]);
 
   return <main>
@@ -80,6 +57,7 @@ export default function Home(){
 
       <div className="mainGrid" id="market-map"><section className="card heatCard"><div className="title"><div><small>MARKET MAP</small><h2>시장 히트맵 <span>모의 거래대금 가중</span></h2></div><div className="toggle">{(['KOSPI','KOSDAQ'] as Market[]).map(x=><button onClick={()=>{setMarket(x);setQuery('')}} className={market===x?'on':''} key={x}>{x}</button>)}</div></div>
         {marketStocks.length?<div className="heatmap">{marketStocks.map((x,i)=><button key={x.code} onClick={()=>selectStock(x)} className={`${x.change<0?'blue':'red'} h${i} ${selected.code===x.code?'pick':''}`}><b>{x.name}</b><strong>{x.change>0?'+':''}{x.change}%</strong><small>{x.code} · {x.sector}</small></button>)}</div>:<div className="empty">“{query}”에 해당하는 {market} 종목이 없습니다.</div>}
+        <div className="marketSummary"><span><small>분석 종목</small><b>{marketStats.count}개</b></span><span><small>표본 평균 등락</small><b className={marketStats.avg<0?'down':''}>{marketStats.avg>0?'+':''}{marketStats.avg.toFixed(2)}%</b></span><span><small>표본 강세 섹터</small><b>{marketStats.lead?.name||'-'}</b></span><span><small>{market==='KOSDAQ'?'코스닥 주의점':'시장 특징'}</small><b>{market==='KOSDAQ'?'변동성·유동성 확인':'대형주 수급 확인'}</b></span></div>
         <p className="legend">파랑 하락　▰ 블록 크기 = 모의 거래대금　빨강 상승 <span>실시간 시세 아님</span></p></section>
 
       <aside className="card quick"><div className="title"><div><small>QUICK VIEW · {selected.market}</small><h2>{selected.name}</h2><span>{selected.code} · {selected.sector} · {selectedQuote?'KIS 15초 갱신':'모의 가격'}</span></div><strong className="score">{selected.score}<small>/100</small></strong></div><div className="price"><b>{won(selected.price)}원</b><em className={selected.change<0?'down':''}>{selected.change>0?'+':''}{selected.change}%</em></div>
