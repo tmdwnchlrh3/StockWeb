@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 type Market = 'KOSPI' | 'KOSDAQ';
 type Period = '초단기' | '단기' | '중기' | '장기';
@@ -8,6 +8,7 @@ type Stock = {
   code:string; name:string; market:Market; sector:string; price:number; change:number; score:number;
   reason:string; risk:string; bear:number; base:number; bull:number; badge:string;
 };
+type Quote = { code:string; price:number; changeRate:number; volume:number; tradingValue:number; marketCap:number; per:number; pbr:number; source:string; environment:string };
 
 const stocks: Stock[] = [
   {code:'000660',name:'SK하이닉스',market:'KOSPI',sector:'반도체',price:194800,change:4.8,score:88,reason:'AI 서버용 고대역폭 메모리 수요와 실적 개선 가능성',risk:'메모리 업황 둔화 또는 HBM 공급 경쟁 심화',bear:165000,base:215000,bull:248000,badge:'★★ 강화'},
@@ -38,9 +39,28 @@ export default function Home(){
   const [query,setQuery]=useState('');
   const [detailOpen,setDetailOpen]=useState(false);
   const [watchlist,setWatchlist]=useState<string[]>([]);
-  const selected=stocks.find(x=>x.code===selectedCode) ?? stocks[0];
-  const marketStocks=useMemo(()=>stocks.filter(x=>x.market===market && (`${x.name} ${x.code} ${x.sector}`).toLowerCase().includes(query.trim().toLowerCase())),[market,query]);
-  const ranking=periodCodes[period].map(code=>stocks.find(x=>x.code===code)).filter((x):x is Stock=>Boolean(x));
+  const [quotes,setQuotes]=useState<Record<string,Quote>>({});
+  const [quoteStatus,setQuoteStatus]=useState<'loading'|'live'|'error'>('loading');
+  const [quoteMessage,setQuoteMessage]=useState('한국투자증권 시세 연결 중');
+  const [dataTimestamp,setDataTimestamp]=useState('');
+  useEffect(()=>{
+    let active=true;
+    const load=async()=>{
+      try{
+        const response=await fetch(`/api/quotes?codes=${stocks.map(x=>x.code).join(',')}`,{cache:'no-store'});
+        const data=await response.json() as {quotes?:Quote[];dataTimestamp?:string;error?:string;failures?:unknown[]};
+        if(!response.ok||!data.quotes?.length) throw new Error(data.error||'현재가 응답 없음');
+        if(active){setQuotes(Object.fromEntries(data.quotes.map(x=>[x.code,x])));setDataTimestamp(data.dataTimestamp||'');setQuoteStatus('live');setQuoteMessage(data.failures?.length?'일부 종목 조회 지연':'KIS REST 시세 연결됨')}
+      }catch(error){if(active){setQuoteStatus('error');setQuoteMessage(error instanceof Error?error.message:'현재가 연결 실패')}}
+    };
+    load(); const timer=setInterval(load,15000);
+    return()=>{active=false;clearInterval(timer)};
+  },[]);
+  const liveStocks=useMemo(()=>stocks.map(x=>quotes[x.code]?{...x,price:quotes[x.code].price,change:quotes[x.code].changeRate}:x),[quotes]);
+  const selected=liveStocks.find(x=>x.code===selectedCode) ?? liveStocks[0];
+  const selectedQuote=quotes[selected.code];
+  const marketStocks=useMemo(()=>liveStocks.filter(x=>x.market===market && (`${x.name} ${x.code} ${x.sector}`).toLowerCase().includes(query.trim().toLowerCase())),[market,query,liveStocks]);
+  const ranking=periodCodes[period].map(code=>liveStocks.find(x=>x.code===code)).filter((x):x is Stock=>Boolean(x));
   const selectStock=(stock:Stock)=>{setSelectedCode(stock.code);setDetailOpen(false)};
   const toggleWatch=()=>setWatchlist(list=>list.includes(selected.code)?list.filter(x=>x!==selected.code):[...list,selected.code]);
 
@@ -51,7 +71,7 @@ export default function Home(){
       <label className="searchBox" aria-label="종목 검색">⌕<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="종목·코드·섹터 검색"/></label>
       <button className="avatar" onClick={()=>document.getElementById('watchlist')?.scrollIntoView({behavior:'smooth'})} aria-label="관심종목 보기">★ {watchlist.length}</button>
     </header>
-    <div className="notice"><span>● 기능 검증용 브리핑</span><b>모든 가격·지수·분석은 모의 데이터입니다</b><span>데이터셋 v1 · 실시간 아님</span><span>실서비스 출처 연동 예정: KRX · OpenDART</span></div>
+    <div className={`notice ${quoteStatus}`}><span>● {quoteMessage}</span><b>{quoteStatus==='live'?'종목 현재가만 실데이터 · 분석/지수는 모의 데이터':'현재가 연결 확인 필요 · 모의 데이터 표시 중'}</b><span>{dataTimestamp?`갱신 ${new Date(dataTimestamp).toLocaleTimeString('ko-KR')}`:'15초 자동 갱신'}</span><span>시세: 한국투자증권 · 공시 연동 예정: OpenDART</span></div>
 
     <div className="wrap" id="dashboard">
       <section className="hero" id="briefing"><div><small>SAMPLE MARKET PULSE</small><h1>반도체가 끌고,<br/><em>2차전지가 누른 모의 장세</em></h1><p>기능 검증을 위한 가상 브리핑입니다. 실제 시장 상황을 설명하지 않으며, API 연결 후 검증된 원천 데이터로 교체됩니다.</p></div><div className="mood"><strong>72<small>주의</small></strong><div><span>모의 투자심리</span><b>위험 단계 · 주의</b><small>점수 산식 연결 전 예시 값</small></div></div></section>
@@ -62,12 +82,12 @@ export default function Home(){
         {marketStocks.length?<div className="heatmap">{marketStocks.map((x,i)=><button key={x.code} onClick={()=>selectStock(x)} className={`${x.change<0?'blue':'red'} h${i} ${selected.code===x.code?'pick':''}`}><b>{x.name}</b><strong>{x.change>0?'+':''}{x.change}%</strong><small>{x.code} · {x.sector}</small></button>)}</div>:<div className="empty">“{query}”에 해당하는 {market} 종목이 없습니다.</div>}
         <p className="legend">파랑 하락　▰ 블록 크기 = 모의 거래대금　빨강 상승 <span>실시간 시세 아님</span></p></section>
 
-      <aside className="card quick"><div className="title"><div><small>QUICK VIEW · {selected.market}</small><h2>{selected.name}</h2><span>{selected.code} · {selected.sector}</span></div><strong className="score">{selected.score}<small>/100</small></strong></div><div className="price"><b>{won(selected.price)}원</b><em className={selected.change<0?'down':''}>{selected.change>0?'+':''}{selected.change}%</em></div>
+      <aside className="card quick"><div className="title"><div><small>QUICK VIEW · {selected.market}</small><h2>{selected.name}</h2><span>{selected.code} · {selected.sector} · {selectedQuote?'KIS 15초 갱신':'모의 가격'}</span></div><strong className="score">{selected.score}<small>/100</small></strong></div><div className="price"><b>{won(selected.price)}원</b><em className={selected.change<0?'down':''}>{selected.change>0?'+':''}{selected.change}%</em></div>
         <div className="ratings"><span>실적 성장성 <b>{selected.score>=80?'★★★★☆':'★★★☆☆'}</b></span><span>재무 안정성 <b>★★★★☆</b></span><span>수급·모멘텀 <b>{selected.change>2?'★★★★★':'★★★☆☆'}</b></span><span>밸류 매력 <b>★★★☆☆</b></span></div>
         <div className="reason"><small>선정 이유</small><p>{selected.reason}</p></div><div className="reason warn"><small>논리 훼손 조건</small><p>{selected.risk}</p></div>
         <div className="targets"><span>BEAR<b>{won(selected.bear)}</b></span><span>BASE<b>{won(selected.base)}</b></span><span>BULL<b>{won(selected.bull)}</b></span></div>
         <div className="quickActions"><button className="watch" onClick={toggleWatch}>{watchlist.includes(selected.code)?'★ 관심종목 해제':'☆ 관심종목 추가'}</button><button className="more" onClick={()=>setDetailOpen(x=>!x)}>{detailOpen?'상세 접기 ↑':'상세 분석 보기 →'}</button></div>
-        {detailOpen&&<div className="expanded" role="status"><b>Risk · Reward 요약</b><p>Base 기대수익 {(((selected.base-selected.price)/selected.price)*100).toFixed(1)}% · Bear 하락위험 {(((selected.price-selected.bear)/selected.price)*100).toFixed(1)}%</p><small>현재는 모의 가격 기반 계산입니다. 실제 분석에는 예상 실적·적용 배수·기준일이 함께 제공됩니다.</small></div>}
+        {detailOpen&&<div className="expanded" role="status"><b>현재가 상세</b>{selectedQuote&&<p>거래량 {won(selectedQuote.volume)}주 · 거래대금 {won(Math.round(selectedQuote.tradingValue/1000000))}백만원 · PER {selectedQuote.per||'-'} · PBR {selectedQuote.pbr||'-'}</p>}<b>Risk · Reward 요약</b><p>Base 기대수익 {(((selected.base-selected.price)/selected.price)*100).toFixed(1)}% · Bear 하락위험 {(((selected.price-selected.bear)/selected.price)*100).toFixed(1)}%</p><small>{selectedQuote?'현재가는 KIS REST 조회값이며 적정가·점수·분석은 아직 모의 값입니다.':'KIS 연결 실패로 모의 가격을 표시 중입니다.'}</small></div>}
       </aside></div>
 
       <div className="bottom"><section className="card ranking" id="ranking"><div className="title"><div><small>TIME HORIZON</small><h2>{period} TOP 5</h2></div><div className="toggle">{(['초단기','단기','중기','장기'] as Period[]).map(x=><button onClick={()=>setPeriod(x)} className={period===x?'on':''} key={x}>{x}</button>)}</div></div>{ranking.map((x,i)=><button className="rank" onClick={()=>selectStock(x)} key={x.code}><i>0{i+1}</i><span><b>{x.name}</b><small>{x.market} · {x.badge}</small></span><strong>{x.score}점</strong><em className={x.change<0?'down':''}>{x.change>0?'+':''}{x.change}%</em></button>)}</section>
