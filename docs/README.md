@@ -6,3 +6,4 @@
 - `architecture.md`: 시스템과 데이터 설계
 - `roadmap.md`: 단계별 개발 계획
 - `data-sources.md`: 실제 데이터 연동 계획
+- `progress.md`: 완료된 수정과 남은 작업
