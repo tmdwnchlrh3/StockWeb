@@ -1,0 +1,4 @@
+'use client';
+import {Cell,Pie,PieChart,ResponsiveContainer,Tooltip} from 'recharts';
+const colors=['#789f49','#315e52','#d2a447','#c85a4d'];
+export default function ScoreDonut({score}:{score:number}){const data=[{name:'실적',value:Math.min(30,score*.3)},{name:'수급',value:Math.min(25,score*.25)},{name:'산업',value:Math.min(25,score*.25)},{name:'재무·가치',value:Math.min(20,score*.2)}];return <div className="donutWrap"><ResponsiveContainer width="100%" height={180}><PieChart><Pie data={data} dataKey="value" nameKey="name" innerRadius={55} outerRadius={76} paddingAngle={3} stroke="none">{data.map((_,i)=><Cell key={i} fill={colors[i]}/>)}</Pie><Tooltip formatter={(v)=>`${Number(v).toFixed(1)}점`}/></PieChart></ResponsiveContainer><div className="donutCenter"><b>{score}</b><span>/100</span></div><div className="donutLegend">{data.map((x,i)=><span key={x.name}><i style={{background:colors[i]}}/>{x.name}</span>)}</div></div>}
