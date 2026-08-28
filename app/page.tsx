@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { stocks, periodMarketCodes, type Market, type Period, type Stock } from '../lib/stocks';
+import { buildPriceScenario } from '../lib/price-scenario';
 type Quote = { code:string; price:number; changeRate:number; volume:number; tradingValue:number; marketCap:number; per:number; pbr:number; source:string; environment:string };
 
 const won=(value:number)=>value.toLocaleString('ko-KR');
+const pct=(value:number)=>`${value>0?'+':''}${value.toFixed(1)}%`;
 
 export default function Home(){
   const router=useRouter();
@@ -35,6 +37,7 @@ export default function Home(){
   const liveStocks=useMemo(()=>stocks.map(x=>quotes[x.code]?{...x,price:quotes[x.code].price,change:quotes[x.code].changeRate}:x),[quotes]);
   const selected=liveStocks.find(x=>x.code===selectedCode) ?? liveStocks[0];
   const selectedQuote=quotes[selected.code];
+  const selectedScenario=selectedQuote?buildPriceScenario(selectedQuote.price,selected.score,selected.market):null;
   const marketStocks=useMemo(()=>liveStocks.filter(x=>x.market===market && (`${x.name} ${x.code} ${x.sector}`).toLowerCase().includes(query.trim().toLowerCase())),[market,query,liveStocks]);
   const marketStats=useMemo(()=>{const base=liveStocks.filter(x=>x.market===market),available=base.filter(x=>quotes[x.code]);const avg=available.reduce((sum,x)=>sum+x.change,0)/Math.max(1,available.length);const sectors=[...new Set(available.map(x=>x.sector))];const lead=sectors.map(name=>({name,value:available.filter(x=>x.sector===name).reduce((s,x)=>s+x.change,0)/available.filter(x=>x.sector===name).length})).sort((a,b)=>b.value-a.value)[0];return{count:base.length,available:available.length,avg,lead}},[liveStocks,market,quotes]);
   const rankings=useMemo(()=>Object.fromEntries((['KOSPI','KOSDAQ'] as Market[]).map(rankingMarket=>[rankingMarket,periodMarketCodes[period][rankingMarket].map(code=>liveStocks.find(x=>x.code===code)).filter((x):x is Stock=>Boolean(x))])) as Record<Market,Stock[]>,[liveStocks,period]);
@@ -63,9 +66,9 @@ export default function Home(){
       <aside className="card quick"><div className="title"><div><small>QUICK VIEW · {selected.market}</small><h2>{selected.name}</h2><span>{selected.code} · {selected.sector} · {selectedQuote?'KIS 15초 갱신':'KIS 연결 필요'}</span></div><strong className="score">{selected.score}<small>/100</small></strong></div><div className="price"><b>{selectedQuote?`${won(selected.price)}원`:'시세 조회 불가'}</b>{selectedQuote&&<em className={selected.change<0?'down':''}>{selected.change>0?'+':''}{selected.change}%</em>}</div>
         <div className="ratings"><span>실적 성장성 <b>{selected.score>=80?'★★★★☆':'★★★☆☆'}</b></span><span>재무 안정성 <b>★★★★☆</b></span><span>수급·모멘텀 <b>{selected.change>2?'★★★★★':'★★★☆☆'}</b></span><span>밸류 매력 <b>★★★☆☆</b></span></div>
         <div className="reason"><small>선정 이유</small><p>{selected.reason}</p></div><div className="reason warn"><small>논리 훼손 조건</small><p>{selected.risk}</p></div>
-        <div className="targets"><span>BEAR<b>{won(selected.bear)}</b></span><span>BASE<b>{won(selected.base)}</b></span><span>BULL<b>{won(selected.bull)}</b></span></div>
+        <div className="targets">{selectedScenario?<><span>BEAR <small>{pct(selectedScenario.bear.returnRate)}</small><b>{won(selectedScenario.bear.price)}</b></span><span>BASE <small>{pct(selectedScenario.base.returnRate)}</small><b>{won(selectedScenario.base.price)}</b></span><span>BULL <small>{pct(selectedScenario.bull.returnRate)}</small><b>{won(selectedScenario.bull.price)}</b></span></>:<span className="scenarioUnavailable">현재가 연결 후 계산</span>}</div>
         <div className="quickActions"><button className="watch" onClick={toggleWatch}>{watchlist.includes(selected.code)?'★ 관심종목 해제':'☆ 관심종목 추가'}</button><button className="more" onClick={()=>setDetailOpen(x=>!x)}>{detailOpen?'상세 접기 ↑':'상세 분석 보기 →'}</button></div>
-        {detailOpen&&<div className="expanded" role="status"><b>현재가 상세</b>{selectedQuote?<><p>거래량 {won(selectedQuote.volume)}주 · 거래대금 {won(Math.round(selectedQuote.tradingValue/1000000))}백만원 · PER {selectedQuote.per||'-'} · PBR {selectedQuote.pbr||'-'}</p><b>Risk · Reward 요약</b><p>Base 기대수익 {(((selected.base-selected.price)/selected.price)*100).toFixed(1)}% · Bear 하락위험 {(((selected.price-selected.bear)/selected.price)*100).toFixed(1)}%</p></>:<p>현재가를 확인할 수 없어 Risk·Reward를 계산하지 않습니다.</p>}<small>{selectedQuote?'현재가는 KIS REST 조회값이며 적정가·점수·분석은 아직 모의 값입니다.':'배포 환경에 KIS 비밀키 등록이 필요합니다.'}</small></div>}
+        {detailOpen&&<div className="expanded" role="status"><b>현재가 상세</b>{selectedQuote&&selectedScenario?<><p>거래량 {won(selectedQuote.volume)}주 · 거래대금 {won(Math.round(selectedQuote.tradingValue/1000000))}백만원 · PER {selectedQuote.per||'-'} · PBR {selectedQuote.pbr||'-'}</p><b>Risk · Reward 요약</b><p>Base 기대수익 {selectedScenario.base.returnRate.toFixed(1)}% · Bear 하락위험 {Math.abs(selectedScenario.bear.returnRate).toFixed(1)}%</p></>:<p>현재가를 확인할 수 없어 Risk·Reward를 계산하지 않습니다.</p>}<small>{selectedQuote?'KIS 현재가 기준 가격 경로이며, 증권사 목표주가나 적정가가 아닙니다.':'배포 환경에 KIS 비밀키 등록이 필요합니다.'}</small></div>}
       </aside></div>
 
       <section className="rankingsSection" id="ranking"><div className="rankingHeader"><div><small>ANALYST PICKS · TIME HORIZON</small><h2>{period} 시장별 TOP 5</h2><p>KOSPI와 KOSDAQ을 분리해 시장 특성에 맞는 후보군을 비교합니다.</p></div><div className="toggle">{(['초단기','단기','중기','장기'] as Period[]).map(x=><button onClick={()=>setPeriod(x)} className={period===x?'on':''} key={x}>{x}</button>)}</div></div><div className="rankingsGrid">{(['KOSPI','KOSDAQ'] as Market[]).map(rankingMarket=><section className="card ranking" key={rankingMarket}><div className="title"><div><small>{rankingMarket==='KOSPI'?'LARGE-CAP MARKET':'GROWTH MARKET'}</small><h2>{rankingMarket} TOP 5</h2></div></div>{rankings[rankingMarket].map((x,i)=><button className="rank" onClick={()=>selectStock(x)} key={x.code}><i>0{i+1}</i><span><b>{x.name}</b><small>{x.sector} · {x.badge}</small></span><strong>{x.score}점</strong><em className={quotes[x.code]?(x.change<0?'down':''):'muted'}>{quotes[x.code]?`${x.change>0?'+':''}${x.change}%`:'조회 불가'}</em></button>)}</section>)}</div><p className="rankingNote">현재 순위·점수·선정 논리는 분석 UI 검증용 모델 값이며, 실제 추천으로 사용하려면 실적·수급·밸류에이션 데이터 검증이 필요합니다.</p></section>
